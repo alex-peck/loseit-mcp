@@ -11,7 +11,8 @@ import type { RecordData } from "./syncBundle.js";
 const LOGIN = "https://sync.loseit.com/account/login";
 const GATEWAY = "https://gateway.loseit.com/user/loseItTransactionBundle";
 const VERSION = "18.5.400.8831";
-const HISTORY_DAYS = 365;
+const BOOTSTRAP_WINDOWS = [365, 180, 90, 30, 7, 1] as const;
+const HISTORY_DAYS = BOOTSTRAP_WINDOWS[0];
 const DELTA_OVERLAP = 60 * 60 * 1000;
 const CACHE_MS = 60_000;
 
@@ -110,15 +111,18 @@ export class LoseItSyncClient {
   }
 
   async getDays(start: number, end: number) {
-    const earliest = this.getEarliestDay();
-    if (start < earliest) {
-      throw new SyncApiError(`Lose It sync history is available from ${dayNumberToDate(earliest).toISOString().slice(0, 10)}. Narrow the requested range.`);
-    }
+    if (start < this.getEarliestDay()) this.rejectBeforeCoverage();
     if (this.cursor === 0 || Date.now() - this.cursor >= CACHE_MS || this.syncing) {
       this.syncing ??= this.sync().finally(() => { this.syncing = undefined; });
       await this.syncing;
     }
+    // The first sync may settle on a shorter window than the default.
+    if (start < this.getEarliestDay()) this.rejectBeforeCoverage();
     return dailyRecords(this.mirror, start, end);
+  }
+
+  private rejectBeforeCoverage(): never {
+    throw new SyncApiError(`Lose It sync history is available from ${dayNumberToDate(this.getEarliestDay()).toISOString().slice(0, 10)}. Narrow the requested range.`);
   }
 
   private headers(): Record<string, string> {
@@ -185,11 +189,27 @@ export class LoseItSyncClient {
 
   private async sync(): Promise<void> {
     const session = await this.signIn();
-    const earliest = this.getEarliestDay();
-    const since = this.cursor
-      ? this.cursor - DELTA_OVERLAP
-      // A UTC boundary plus a day of padding covers local midnight in either hemisphere.
-      : dayNumberToDate(earliest - 1).getTime();
+    if (this.cursor) {
+      await this.pull(session, this.cursor - DELTA_OVERLAP, this.coveredFrom);
+      return;
+    }
+    const today = dateToDayNumber(localTodayAsUTCDate(this.getTimezone()));
+    // Lose It rejects (409) a first pull that starts too far back, so shrink the window until it is accepted.
+    for (const [index, days] of BOOTSTRAP_WINDOWS.entries()) {
+      const start = today - days + 1;
+      const offsetHours = getTimezoneOffset(this.getTimezone(), dayNumberToDate(start));
+      const since = dayNumberToDate(start).getTime() - (offsetHours + 1) * 3_600_000;
+      try {
+        await this.pull(session, since, start);
+        return;
+      } catch (error) {
+        if (!(error instanceof SyncApiError && error.status === 409) || index === BOOTSTRAP_WINDOWS.length - 1) throw error;
+        console.error(`Lose It rejected a ${days}-day initial sync; retrying with a shorter window.`);
+      }
+    }
+  }
+
+  private async pull(session: SyncSession, since: number, coveredFrom: number): Promise<void> {
     const requested = Date.now();
     const pull = (auth: SyncSession) => fetch(GATEWAY, {
       method: "POST",
@@ -207,7 +227,10 @@ export class LoseItSyncClient {
       await response.body?.cancel();
       response = await pull(await this.renew());
     }
-    if (!response.ok) throw new SyncApiError(`Lose It sync failed (HTTP ${response.status})`, response.status);
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).replace(/[^\x20-\x7e]+/g, " ").trim().slice(0, 160);
+      throw new SyncApiError(`Lose It sync failed (HTTP ${response.status}${detail ? `: ${detail}` : ""})`, response.status);
+    }
     if (/\b(?:html|json)\b/i.test(response.headers.get("content-type") ?? "")) {
       await response.body?.cancel();
       throw new SyncApiError("Lose It sync returned a non-protobuf response");
@@ -218,6 +241,6 @@ export class LoseItSyncClient {
       throw new SyncApiError("Could not decode the Lose It sync response", undefined, { cause: error });
     }
     this.cursor = requested;
-    this.coveredFrom = earliest;
+    this.coveredFrom = coveredFrom;
   }
 }

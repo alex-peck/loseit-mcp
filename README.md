@@ -16,8 +16,10 @@ The sync protocol is undocumented. The field mapping was cross-referenced with
 
 Single-day tools accept an optional `date` (`YYYY-MM-DD`, default today).
 Range tools accept inclusive `startDate` and `endDate`, or `days` ending on
-`endDate` (default today, default range 30 days). The first sync pulls about a
-year of changes; dates older than the available coverage return an error.
+`endDate` (default today, default range 30 days). The first sync requests a
+year of changes; if Lose It rejects that window (HTTP 409), it retries with
+shorter windows down to one day. Dates older than the accepted coverage
+return an error.
 Days without synced records are not fabricated, and unavailable calorie
 budgets and remaining calories are returned as `null`.
 

@@ -93,6 +93,38 @@ it("serves synced food logs through MCP and merges a deletion on the next sync",
   }
 });
 
+it("shortens a first sync that Lose It rejects as too far back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20T20:00:00Z") });
+  const config = loadConfig({ LOSEIT_EMAIL: "test@example.com", LOSEIT_PASSWORD: "test" });
+  const payload = Buffer.from(JSON.stringify({ sub: "42", exp: Date.now() / 1000 + 3600 })).toString("base64url");
+  const since: number[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    assert.ok(Buffer.isBuffer(init.body));
+    let value = 0;
+    for (let i = 1, scale = 1; ; i++, scale *= 128) {
+      const byte = init.body[i]!;
+      value += (byte & 127) * scale;
+      if (byte < 128) break;
+    }
+    since.push(value);
+    return since.length === 1
+      ? new Response("INVALID_ARGUMENT: since too old", { status: 409 })
+      : new Response(null);
+  });
+  const client = new LoseItSyncClient(config, {
+    deviceId: "C1438D6A-00EF-4981-8A5D-4F569887DBAD",
+    email: config.email, accessToken: `header.${payload}.sig`, refreshToken: "refresh",
+  });
+  const today = client.getEarliestDay() + 364;
+  assert.deepEqual(await client.getDays(today, today), []);
+  assert.equal(since.length, 2);
+  // Local midnight in Chicago, less an hour of margin (CST in December, CDT in June).
+  assert.equal(new Date(since[0]!).toISOString(), "2025-12-21T05:00:00.000Z");
+  assert.equal(new Date(since[1]!).toISOString(), "2026-06-24T04:00:00.000Z");
+  assert.equal(client.getEarliestDay(), today - 179);
+  await assert.rejects(client.getDays(today - 200, today), /available from 2026-06-24/);
+});
+
 it("refreshes a rejected mobile token once and keeps the device identity", async (t) => {
   const config = loadConfig({ LOSEIT_EMAIL: "test@example.com", LOSEIT_PASSWORD: "test" });
   const deviceId = "C1438D6A-00EF-4981-8A5D-4F569887DBAD";
