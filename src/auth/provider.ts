@@ -461,7 +461,7 @@ export class LoseItOAuthProvider implements OAuthServerProvider {
   ): string {
     const clientName = client.client_name ?? "ChatGPT";
     const scopeDescription = this.normalizedScopes(params.scopes).map((scope) =>
-      scope === MCP_WRITE_SCOPE ? "log foods (write)" : "read Lose It data"
+      scope === MCP_WRITE_SCOPE ? "legacy write scope (food logging is unavailable)" : "read Lose It data"
     ).join(" and ");
     const errorMarkup = error
       ? `<div class="error" role="alert">${escapeHtml(error)}</div>`

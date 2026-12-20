@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import type { LoseItClient } from "../loseit/client.js";
-import { GwtParseError } from "../loseit/gwt.js";
+import { SyncApiError } from "../loseit/syncClient.js";
+import type { LoseItSyncClient } from "../loseit/syncClient.js";
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./common.js";
 import { errorResponse, textResponse } from "./response.js";
 import {
@@ -15,15 +15,14 @@ import { seriesStats, trendStats } from "./stats.js";
 
 export function registerGetDailySummariesTool(
   server: McpServer,
-  client: LoseItClient,
+  client: LoseItSyncClient,
 ): void {
   server.registerTool(
     "loseit_get_daily_summaries",
     {
       title: "Get Daily Summaries (Bulk)",
       description:
-        "Bulk calorie history: returns one record per day for an entire date " +
-        "range in a single request, which is the right tool for any analysis " +
+        "Bulk calorie history: returns synced days in a date range. Use it for analysis " +
         "spanning more than a day or two (trends, weekly averages, weekday vs " +
         "weekend, correlation with weight). Each day has caloriesEaten, " +
         "caloriesBudget (base budget, excludes exercise), exerciseCalories, " +
@@ -47,7 +46,7 @@ export function registerGetDailySummariesTool(
     async (args) => {
       try {
         const range = resolveDateRange(args, client);
-        const { days: inRange, detailed } = await loadDailyRange(client, range);
+        const inRange = await loadDailyRange(client, range);
 
         const loggedDays = inRange.filter((d) => d.logged);
         const days = (
@@ -65,11 +64,11 @@ export function registerGetDailySummariesTool(
           daysReturned: days.length,
           daysLogged: loggedDays.length,
           daysMissing: range.dayCount - inRange.length,
-          detailed,
+          detailed: true,
           stats: {
             caloriesEaten: seriesStats(loggedDays.map((d) => d.caloriesEaten)),
             caloriesBudget: seriesStats(
-              loggedDays.map((d) => d.caloriesBudget),
+              loggedDays.flatMap((d) => d.caloriesBudget === null ? [] : [d.caloriesBudget]),
             ),
             exerciseCalories: seriesStats(
               loggedDays.map((d) => d.exerciseCalories),
@@ -78,9 +77,9 @@ export function registerGetDailySummariesTool(
             netCalories: seriesStats(
               loggedDays.map((d) => d.caloriesEaten - d.exerciseCalories),
             ),
-            daysOverBudget: loggedDays.filter((d) => d.caloriesRemaining < 0)
+            daysOverBudget: loggedDays.filter((d) => d.caloriesRemaining !== null && d.caloriesRemaining < 0)
               .length,
-            daysUnderBudget: loggedDays.filter((d) => d.caloriesRemaining >= 0)
+            daysUnderBudget: loggedDays.filter((d) => d.caloriesRemaining !== null && d.caloriesRemaining >= 0)
               .length,
             weight: trendStats(weighIns),
             weighIns: weighIns.length,
@@ -88,7 +87,7 @@ export function registerGetDailySummariesTool(
           days,
         });
       } catch (error) {
-        if (error instanceof DateRangeError || error instanceof GwtParseError) {
+        if (error instanceof DateRangeError || error instanceof SyncApiError) {
           return errorResponse(error);
         }
         throw error;

@@ -164,7 +164,7 @@ describe("LoseItOAuthProvider", () => {
         },
         response,
       );
-      assert.match(signInPage, /log foods \(write\)/);
+      assert.match(signInPage, /food logging is unavailable/);
       const writeLoginId = signInPage.match(/name="login_id" value="([^"]+)"/)?.[1];
       assert.ok(writeLoginId);
       const writeRedirect = await provider.completeLogin(

@@ -16,11 +16,11 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import type { HttpServerConfig } from "./config.js";
-import { LoseItApiError } from "./loseit/client.js";
+import { SyncApiError } from "./loseit/syncClient.js";
 import { APP_NAME } from "./meta.js";
 import { createServer } from "./server.js";
 import { LoseItOAuthProvider } from "./auth/provider.js";
-import { MCP_SCOPE, MCP_WRITE_SCOPE } from "./auth/scopes.js";
+import { MCP_SCOPE } from "./auth/scopes.js";
 import { EncryptedStore } from "./auth/store.js";
 import { UserClientManager } from "./auth/userClients.js";
 
@@ -146,10 +146,10 @@ export async function startHttpServer(
         res.redirect(302, redirect.href);
       } catch (error) {
         const publicMessage =
-          error instanceof LoseItApiError &&
+          error instanceof SyncApiError &&
           (error.status === 400 || error.status === 401)
             ? "Lose It rejected those credentials. Check your email and password."
-            : error instanceof LoseItApiError && error.status === 429
+            : error instanceof SyncApiError && error.status === 429
               ? "Lose It is temporarily rate-limiting sign-ins. Wait a few minutes, then try again."
             : error instanceof Error &&
                 error.message.startsWith("This sign-in request has expired")
@@ -197,7 +197,7 @@ export async function startHttpServer(
       provider: authProvider,
       issuerUrl: config.publicUrl,
       resourceServerUrl: mcpUrl,
-      scopesSupported: [MCP_SCOPE, MCP_WRITE_SCOPE],
+      scopesSupported: [MCP_SCOPE],
       resourceName: "Lose It MCP",
     }),
   );
@@ -255,11 +255,7 @@ export async function startHttpServer(
 
     try {
       const client = await userClients.getClient(userId);
-      const mcpServer = createServer(client, {
-        writeAuth: {
-          resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(mcpUrl),
-        },
-      });
+      const mcpServer = createServer(client);
       let transport!: StreamableHTTPServerTransport;
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),

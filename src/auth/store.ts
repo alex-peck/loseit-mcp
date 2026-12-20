@@ -10,6 +10,7 @@ import { dirname } from "node:path";
 import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/shared/auth.js";
 
 import type { LoseItSession } from "../loseit/client.js";
+import type { SyncSession } from "../loseit/syncClient.js";
 
 const FILE_VERSION = 1;
 const AAD = Buffer.from("loseit-mcp-encrypted-store-v1", "utf8");
@@ -27,6 +28,7 @@ export interface StoredUser {
   password: string;
   timezone: string;
   session?: LoseItSession;
+  syncSession?: SyncSession;
   createdAt: number;
   updatedAt: number;
 }

@@ -4,14 +4,11 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 
 import { loadConfig, loadHttpConfig } from "./config.js";
 import { startHttpServer } from "./http.js";
-import { LoseItClient } from "./loseit/client.js";
-import { registerLoseItTypes } from "./loseit/types.js";
+import { LoseItSyncClient } from "./loseit/syncClient.js";
 import { APP_NAME } from "./meta.js";
 import { createServer } from "./server.js";
 
 async function main(): Promise<void> {
-  registerLoseItTypes();
-
   const transportMode = process.env["MCP_TRANSPORT"]?.trim().toLowerCase();
   if (transportMode === "http") {
     const running = await startHttpServer(loadHttpConfig());
@@ -30,10 +27,10 @@ async function main(): Promise<void> {
   }
 
   const config = loadConfig();
-  const client = new LoseItClient(config);
-  await client.initialize();
+  const client = await LoseItSyncClient.local(config);
+  await client.signIn();
 
-  const server = createServer(client, { writeAuth: null });
+  const server = createServer(client);
   const transport = new StdioServerTransport();
 
   await server.connect(transport);

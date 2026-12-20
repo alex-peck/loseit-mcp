@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import type { LoseItClient } from "../loseit/client.js";
-import { GwtParseError } from "../loseit/gwt.js";
+import { SyncApiError } from "../loseit/syncClient.js";
+import type { LoseItSyncClient } from "../loseit/syncClient.js";
 import type { NutritionTotals } from "../loseit/extractors.js";
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./common.js";
 import { errorResponse, textResponse } from "./response.js";
@@ -28,7 +28,7 @@ const NUTRIENT_KEYS: Array<keyof NutritionTotals> = [
 
 export function registerGetNutritionHistoryTool(
   server: McpServer,
-  client: LoseItClient,
+  client: LoseItSyncClient,
 ): void {
   server.registerTool(
     "loseit_get_nutrition_history",
@@ -58,15 +58,7 @@ export function registerGetNutritionHistoryTool(
     async (args) => {
       try {
         const range = resolveDateRange(args, client);
-        const { days, detailed } = await loadDailyRange(client, range);
-
-        if (!detailed) {
-          return errorResponse(
-            new Error(
-              "Per-day nutrition is unavailable: the Lose It object graph could not be deserialized. Calorie totals are still available via loseit_get_daily_summaries.",
-            ),
-          );
-        }
+        const days = await loadDailyRange(client, range);
 
         const loggedDays = days.filter((d) => d.logged);
 
@@ -97,7 +89,7 @@ export function registerGetNutritionHistoryTool(
           })),
         });
       } catch (error) {
-        if (error instanceof DateRangeError || error instanceof GwtParseError) {
+        if (error instanceof DateRangeError || error instanceof SyncApiError) {
           return errorResponse(error);
         }
         throw error;

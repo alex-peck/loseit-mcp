@@ -1,15 +1,10 @@
 import { z } from "zod";
 
-import type { LoseItClient } from "../loseit/client.js";
 import { dateToDayNumber, localTodayAsUTCDate } from "../loseit/gwt.js";
 
-/**
- * Upper bound on how many days a single bulk request may span.
- *
- * Lose It happily serves multi-year ranges in one call, but the response has to
- * fit in an MCP client's context, so the cap keeps a runaway request from
- * returning an unusable wall of data.
- */
+type AccountTimezone = { getTimezone(): string };
+
+/** Input limit; the available sync history may be shorter. */
 export const MAX_RANGE_DAYS = 1100;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -66,7 +61,7 @@ function toDayNumber(iso: string, label: string): number {
   return dateToDayNumber(date);
 }
 
-export function resolveDayNumber(date: string | undefined, client: LoseItClient): number {
+export function resolveDayNumber(date: string | undefined, client: AccountTimezone): number {
   return date
     ? toDayNumber(date, "date")
     : dateToDayNumber(localTodayAsUTCDate(client.getTimezone()));
@@ -88,7 +83,7 @@ export function resolveDateRange(
     endDate?: string | undefined;
     days?: number | undefined;
   },
-  client: LoseItClient,
+  client: AccountTimezone,
 ): ResolvedDateRange {
   const today = dateToDayNumber(localTodayAsUTCDate(client.getTimezone()));
 

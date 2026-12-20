@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import type { LoseItClient } from "../loseit/client.js";
-import { GwtParseError } from "../loseit/gwt.js";
+import { SyncApiError } from "../loseit/syncClient.js";
+import type { LoseItSyncClient } from "../loseit/syncClient.js";
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./common.js";
 import { errorResponse, textResponse } from "./response.js";
 import {
@@ -14,7 +14,7 @@ import { seriesStats, trendStats } from "./stats.js";
 
 export function registerGetWeightHistoryTool(
   server: McpServer,
-  client: LoseItClient,
+  client: LoseItSyncClient,
 ): void {
   server.registerTool(
     "loseit_get_weight_history",
@@ -34,15 +34,7 @@ export function registerGetWeightHistoryTool(
     async (args) => {
       try {
         const range = resolveDateRange(args, client);
-        const { days, detailed } = await loadDailyRange(client, range);
-
-        if (!detailed) {
-          return errorResponse(
-            new Error(
-              "Weight history is unavailable: the Lose It object graph could not be deserialized.",
-            ),
-          );
-        }
+        const days = await loadDailyRange(client, range);
 
         const weighIns = days
           .filter((d) => d.weight !== null)
@@ -75,7 +67,7 @@ export function registerGetWeightHistoryTool(
           entries,
         });
       } catch (error) {
-        if (error instanceof DateRangeError || error instanceof GwtParseError) {
+        if (error instanceof DateRangeError || error instanceof SyncApiError) {
           return errorResponse(error);
         }
         throw error;

@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import type { LoseItClient } from "../loseit/client.js";
-import { GwtParseError } from "../loseit/gwt.js";
+import { SyncApiError } from "../loseit/syncClient.js";
+import type { LoseItSyncClient } from "../loseit/syncClient.js";
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./common.js";
 import { errorResponse, textResponse } from "./response.js";
 import {
@@ -24,7 +24,7 @@ interface FoodAggregate {
 
 export function registerGetTopFoodsTool(
   server: McpServer,
-  client: LoseItClient,
+  client: LoseItSyncClient,
 ): void {
   server.registerTool(
     "loseit_get_top_foods",
@@ -60,15 +60,7 @@ export function registerGetTopFoodsTool(
     async (args) => {
       try {
         const range = resolveDateRange(args, client);
-        const { days, detailed } = await loadDailyRange(client, range);
-
-        if (!detailed) {
-          return errorResponse(
-            new Error(
-              "Food-level data is unavailable: the Lose It object graph could not be deserialized.",
-            ),
-          );
-        }
+        const days = await loadDailyRange(client, range);
 
         const byFood = new Map<string, FoodAggregate>();
         let rangeCalories = 0;
@@ -142,7 +134,7 @@ export function registerGetTopFoodsTool(
           foods: ranked,
         });
       } catch (error) {
-        if (error instanceof DateRangeError || error instanceof GwtParseError) {
+        if (error instanceof DateRangeError || error instanceof SyncApiError) {
           return errorResponse(error);
         }
         throw error;
